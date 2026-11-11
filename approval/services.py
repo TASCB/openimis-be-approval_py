@@ -211,7 +211,7 @@ class ApprovalService:
                 if (decision == DecisionType.APPROVED
                         and (req.flow.config or {}).get('enforce_requester_not_approver')
                         and req.requested_by_id and req.requested_by_id == getattr(self._user_obj(), 'id', None)):
-                    return _fail(_("approval.requester_cannot_approve"))
+                    return _fail(_("You submitted this request, so another person must approve it."))
 
                 # Segregation of duties: on a flow that requires distinct approvers, the same person
                 # may not sign more than one step of the same request.

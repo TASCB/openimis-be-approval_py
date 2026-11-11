@@ -59,6 +59,7 @@ DEFAULT_FLOWS = [
     {
         'code': 'TRAINING_APPROVAL', 'name': 'Training approval',
         'domain': 'training.Training',
+        'enforce_requester_not_approver': True,
         'steps': [
             {'code': 'SUPERVISOR', 'label': 'Supervisor', 'required_right': '210110',
              'assigned_role': 'PCT Manager'},
