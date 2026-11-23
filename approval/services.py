@@ -13,6 +13,7 @@ import logging
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -36,6 +37,46 @@ def _ok(message, data=None):
 
 def _fail(message, detail=None):
     return {"success": False, "message": message, "detail": detail}
+
+
+class _Signer:
+    """One user's rights, roles, groups and signatures, each looked up once."""
+
+    def __init__(self, user, request_ids=None):
+        self.user = user
+        self.me = user if isinstance(user, User) and getattr(user, 'id', None) else None
+        self.override = user.has_perms(ApprovalConfig.gql_override_perms)
+        self._rights, self._roles, self._groups = {}, None, None
+        self._signed = None
+        if request_ids is not None:
+            self._signed = set(ApprovalDecision.objects.filter(
+                approver=self.me, decision=DecisionType.APPROVED, is_deleted=False,
+                step__approval_request_id__in=request_ids).values_list('step__approval_request_id', flat=True)
+            ) if self.me else set()
+
+    def has_right(self, right):
+        if right not in self._rights:
+            self._rights[right] = self.user.has_perms([right])
+        return self._rights[right]
+
+    def holds_role(self, role_id):
+        if self._roles is None:
+            from core.models import UserRole
+            i_user_id = getattr(self.me, 'i_user_id', None)
+            self._roles = set(UserRole.objects.filter(user_id=i_user_id, validity_to__isnull=True)
+                              .values_list('role_id', flat=True)) if i_user_id else set()
+        return role_id in self._roles
+
+    def in_group(self, group_id):
+        if self._groups is None:
+            self._groups = set(self.me.groups.values_list('id', flat=True)) if self.me else set()
+        return group_id in self._groups
+
+    def signed(self, request_id):
+        if self._signed is not None:
+            return request_id in self._signed
+        return ApprovalDecision.objects.filter(step__approval_request_id=request_id, approver=self.me,
+                                               decision=DecisionType.APPROVED, is_deleted=False).exists()
 
 
 class ApprovalFlowService:
@@ -254,51 +295,40 @@ class ApprovalService:
             ).values_list('approver_id', flat=True))
         return blocked
 
-    def sign_refusal(self, req, step=None, approving=True, user=None):
-        """Why ``user`` may not decide ``req``'s current step, or None when they may."""
-        user = user or self.user
+    def sign_refusal(self, req, step=None, approving=True, user=None, signer=None):
+        """Why the user may not decide ``req``'s current step, or None when they may."""
+        signer = signer or _Signer(user or self.user)
         step = step or req.steps.filter(order=req.current_step_order, is_deleted=False).first()
         if not step:
             return _("approval.not_current_step")
-        override = user.has_perms(ApprovalConfig.gql_override_perms)
-        if step.required_right and not (user.has_perms([step.required_right]) or override):
+        if step.required_right and not (signer.has_right(step.required_right) or signer.override):
             return _("approval.unauthorized")
-        me = user if isinstance(user, User) and getattr(user, 'id', None) else None
+        cfg = req.flow.config or {}
         # enforce_assigned_role: an assigned step is that role's to sign, not any right holder's.
-        if (step.assigned_role_id and not override and (req.flow.config or {}).get('enforce_assigned_role')
-                and not (me and self._holds_role(me, step.assigned_role_id))):
+        if (step.assigned_role_id and not signer.override and cfg.get('enforce_assigned_role')
+                and not signer.holds_role(step.assigned_role_id)):
             return _("approval.unauthorized")
-        if step.assigned_group_id and not override and not (me and self._in_group(me, step.assigned_group_id)):
+        if step.assigned_group_id and not signer.override and not signer.in_group(step.assigned_group_id):
             return _("approval.unauthorized")
-        if approving and me and me.id in self.blocked_signer_ids(req):
-            if me.id == req.requested_by_id and (req.flow.config or {}).get('enforce_requester_not_approver'):
+        if approving and signer.me:
+            if cfg.get('enforce_requester_not_approver') and req.requested_by_id == signer.me.id:
                 return _(REQUESTER_REFUSAL)
-            return _("approval.distinct_approver_required")
+            if cfg.get('enforce_distinct_approvers') and signer.signed(req.id):
+                return _("approval.distinct_approver_required")
         return None
 
     # ---- reads -------------------------------------------------------------
     def get_pending_for_user(self, user=None):
-        """PENDING requests whose current step ``user`` may approve now."""
-        user = user or self.user
-        return [req for req in ApprovalRequest.objects.filter(
-                    status=RequestStatus.PENDING, is_deleted=False).select_related('flow')
-                if not self.sign_refusal(req, user=user)]
+        """PENDING requests whose current step ``user`` may approve now, in a fixed number of queries."""
+        steps = list(ApprovalStep.objects.filter(
+            is_deleted=False, order=F('approval_request__current_step_order'),
+            approval_request__status=RequestStatus.PENDING, approval_request__is_deleted=False,
+        ).select_related('approval_request__flow').order_by('-approval_request__date_created'))
+        signer = _Signer(user or self.user, request_ids=[s.approval_request_id for s in steps])
+        return [s.approval_request for s in steps
+                if not self.sign_refusal(s.approval_request, s, signer=signer)]
 
     # ---- tasks_management inbox integration -------------------------------
-    @staticmethod
-    def _holds_role(user, role_id):
-        """Does this core.User hold ``role_id``?"""
-        from core.models import UserRole
-        i_user_id = getattr(user, 'i_user_id', None)
-        if not i_user_id:
-            return False
-        return UserRole.objects.filter(
-            user_id=i_user_id, role_id=role_id, validity_to__isnull=True).exists()
-
-    @staticmethod
-    def _in_group(user, group_id):
-        return bool(getattr(user, 'id', None)) and user.groups.filter(id=group_id).exists()
-
     def resolve_step_approvers(self, step):
         """core.User ids who may act on ``step``: holders of ``required_right``, narrowed to
         ``assigned_role`` when the step carries one.
