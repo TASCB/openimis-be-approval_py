@@ -27,6 +27,8 @@ from approval.models import (
 
 logger = logging.getLogger(__name__)
 
+REQUESTER_REFUSAL = "You submitted this request, so another person must approve it."
+
 
 def _ok(message, data=None):
     return {"success": True, "message": message, "data": data or {}}
@@ -191,36 +193,9 @@ class ApprovalService:
                 if step.order != req.current_step_order or step.status != StepStatus.PENDING:
                     return _fail(_("approval.not_current_step"), str(step.order))
 
-                rr = step.required_right
-                override = self.user.has_perms(ApprovalConfig.gql_override_perms)
-                if rr and not (self.user.has_perms([rr]) or override):
-                    return _fail(_("approval.unauthorized"))
-
-                # enforce_assigned_role: an assigned step is that role's to sign, not any right holder's.
-                if (step.assigned_role_id and not override
-                        and (req.flow.config or {}).get('enforce_assigned_role')):
-                    me = self._user_obj()
-                    if not (me and self._holds_role(me, step.assigned_role_id)):
-                        return _fail(_("approval.unauthorized"))
-
-                if step.assigned_group_id and not override:
-                    me = self._user_obj()
-                    if not (me and self._in_group(me, step.assigned_group_id)):
-                        return _fail(_("approval.unauthorized"))
-
-                if (decision == DecisionType.APPROVED
-                        and (req.flow.config or {}).get('enforce_requester_not_approver')
-                        and req.requested_by_id and req.requested_by_id == getattr(self._user_obj(), 'id', None)):
-                    return _fail(_("You submitted this request, so another person must approve it."))
-
-                # Segregation of duties: on a flow that requires distinct approvers, the same person
-                # may not sign more than one step of the same request.
-                if decision == DecisionType.APPROVED and (req.flow.config or {}).get('enforce_distinct_approvers'):
-                    me = self._user_obj()
-                    if me and ApprovalDecision.objects.filter(
-                            step__approval_request=req, approver=me,
-                            decision=DecisionType.APPROVED, is_deleted=False).exists():
-                        return _fail(_("approval.distinct_approver_required"))
+                refusal = self.sign_refusal(req, step, approving=decision == DecisionType.APPROVED)
+                if refusal:
+                    return _fail(refusal)
 
                 ApprovalDecision(
                     step=step, approver=self._user_obj(), decision=decision,
@@ -265,21 +240,49 @@ class ApprovalService:
             logger.error("approval._decide failed", exc_info=exc)
             return _fail(_("approval.decision_failed"), str(exc))
 
+    # ---- who may sign ------------------------------------------------------
+    @staticmethod
+    def blocked_signer_ids(req):
+        """core.User ids the flow stops from approving ``req``: the requester and earlier signers."""
+        cfg = req.flow.config or {}
+        blocked = set()
+        if cfg.get('enforce_requester_not_approver') and req.requested_by_id:
+            blocked.add(req.requested_by_id)
+        if cfg.get('enforce_distinct_approvers'):
+            blocked.update(ApprovalDecision.objects.filter(
+                step__approval_request=req, decision=DecisionType.APPROVED, is_deleted=False,
+            ).values_list('approver_id', flat=True))
+        return blocked
+
+    def sign_refusal(self, req, step=None, approving=True, user=None):
+        """Why ``user`` may not decide ``req``'s current step, or None when they may."""
+        user = user or self.user
+        step = step or req.steps.filter(order=req.current_step_order, is_deleted=False).first()
+        if not step:
+            return _("approval.not_current_step")
+        override = user.has_perms(ApprovalConfig.gql_override_perms)
+        if step.required_right and not (user.has_perms([step.required_right]) or override):
+            return _("approval.unauthorized")
+        me = user if isinstance(user, User) and getattr(user, 'id', None) else None
+        # enforce_assigned_role: an assigned step is that role's to sign, not any right holder's.
+        if (step.assigned_role_id and not override and (req.flow.config or {}).get('enforce_assigned_role')
+                and not (me and self._holds_role(me, step.assigned_role_id))):
+            return _("approval.unauthorized")
+        if step.assigned_group_id and not override and not (me and self._in_group(me, step.assigned_group_id)):
+            return _("approval.unauthorized")
+        if approving and me and me.id in self.blocked_signer_ids(req):
+            if me.id == req.requested_by_id and (req.flow.config or {}).get('enforce_requester_not_approver'):
+                return _(REQUESTER_REFUSAL)
+            return _("approval.distinct_approver_required")
+        return None
+
     # ---- reads -------------------------------------------------------------
     def get_pending_for_user(self, user=None):
-        """PENDING requests whose current step is actionable by ``user`` (rights-based)."""
+        """PENDING requests whose current step ``user`` may approve now."""
         user = user or self.user
-        out = []
-        for req in ApprovalRequest.objects.filter(status=RequestStatus.PENDING, is_deleted=False):
-            step = req.steps.filter(order=req.current_step_order, is_deleted=False).first()
-            if not step:
-                continue
-            if step.required_right and not user.has_perms([step.required_right]):
-                continue
-            if step.assigned_group_id and not self._in_group(user, step.assigned_group_id):
-                continue
-            out.append(req)
-        return out
+        return [req for req in ApprovalRequest.objects.filter(
+                    status=RequestStatus.PENDING, is_deleted=False).select_related('flow')
+                if not self.sign_refusal(req, user=user)]
 
     # ---- tasks_management inbox integration -------------------------------
     @staticmethod
@@ -325,6 +328,7 @@ class ApprovalService:
         users = User.objects.filter(i_user_id__in=i_user_ids, validity_to__isnull=True)
         if step.assigned_group_id:
             users = users.filter(groups__id=step.assigned_group_id)
+        users = users.exclude(id__in=self.blocked_signer_ids(step.approval_request))
         return list(users.values_list('id', flat=True))
 
     def sync_task_for_current_step(self, approval_request):
