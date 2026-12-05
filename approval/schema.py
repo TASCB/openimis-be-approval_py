@@ -38,10 +38,17 @@ def _visible_requests(user):
         | Q(steps__decisions__approver=user, steps__decisions__is_deleted=False)).distinct()
 
 
+class RequestConnectionField(OrderedDjangoFilterConnectionField):
+    @classmethod
+    def resolve_queryset(cls, connection, iterable, info, args, **kwargs):
+        qs = super().resolve_queryset(connection, iterable, info, args, **kwargs)
+        return qs.order_by(*qs.query.order_by, '-date_created', '-id') if args.get('orderBy') else qs
+
+
 class Query(graphene.ObjectType):
     approval_flow = OrderedDjangoFilterConnectionField(
         ApprovalFlowGQLType, orderBy=graphene.List(of_type=graphene.String))
-    approval_request = OrderedDjangoFilterConnectionField(
+    approval_request = RequestConnectionField(
         ApprovalRequestGQLType, orderBy=graphene.List(of_type=graphene.String),
         actionable_by_me=graphene.Boolean())
     approval_step = OrderedDjangoFilterConnectionField(
