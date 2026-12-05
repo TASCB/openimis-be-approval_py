@@ -1,14 +1,4 @@
-"""Service layer for the generic Approval Engine.
-
-``ApprovalService`` is a plain orchestration service (custom sequential transitions wrapped in
-``transaction.atomic``), patterned on ``access_request``'s approval service — NOT a
-``BaseService`` CRUD wrapper. It returns plain ``{success, message, data}`` dicts (no
-``model_representation``/JSON round-trip), so file/complex fields are never a problem.
-
-Authorization for a step decision uses that step's ``required_right`` (a DOMAIN right), or the
-engine override right. On the final decision the service fires ``approval_service.finalized`` — the
-hook domain modules bind their adapters to (see ``signals``). The engine never imports domain code.
-"""
+"""Approval Engine service. The engine never imports domain code."""
 import logging
 
 from django.contrib.contenttypes.models import ContentType
@@ -80,9 +70,7 @@ class _Signer:
 
 
 class ApprovalFlowService:
-    """Admin editing of an EXISTING flow's steps/config. Update-only — creating flows and changing
-    ``code``/``domain`` are code contracts (a flow needs a domain's ``request_approval`` call + a
-    finalize adapter, which are code), so they are intentionally not editable here."""
+    """Edit an existing flow's steps and config; ``code`` and ``domain`` are not editable."""
 
     def __init__(self, user):
         self.user = user
@@ -137,12 +125,7 @@ class ApprovalService:
     # ---- request lifecycle -------------------------------------------------
     @register_service_signal('approval_service.request_approval')
     def request_approval(self, entity, flow_code, summary=None, step_roles=None, step_groups=None):
-        """Create an ApprovalRequest for ``entity`` from the flow ``flow_code`` and its steps.
-
-        ``step_roles`` maps a step code to a core.Role id, overriding the flow's
-        ``assigned_role`` for this request only. ``step_groups`` maps a step code to an
-        auth.Group id whose members alone may sign that step.
-        """
+        """Create a request for ``entity`` under ``flow_code``; step_roles/step_groups narrow each step's signers."""
         try:
             with transaction.atomic():
                 flow = ApprovalFlow.objects.filter(
@@ -330,11 +313,7 @@ class ApprovalService:
 
     # ---- tasks_management inbox integration -------------------------------
     def resolve_step_approvers(self, step):
-        """core.User ids who may act on ``step``: holders of ``required_right``, narrowed to
-        ``assigned_role`` when the step carries one.
-
-        Path: ``RoleRight(right_id) -> Role -> UserRole.user (InteractiveUser) -> core.User.i_user``.
-        """
+        """core.User ids holding the step's ``required_right``, narrowed to its ``assigned_role``."""
         if not step or not step.required_right:
             return []
         try:
@@ -362,13 +341,7 @@ class ApprovalService:
         return list(users.values_list('id', flat=True))
 
     def sync_task_for_current_step(self, approval_request):
-        """Best-effort ``tasks_management`` inbox Task for the current step.
-
-        Resolves approvers -> a ``TaskGroup(ANY)`` sourced ``approval:<step>`` -> a ``Task`` (which
-        auto-joins that group by ``source``) carrying business_event ``approval.<flow>.<step>`` and
-        the ids the reverse handler needs. Never breaks the approval flow — wrapped in try/except and
-        run as a savepoint, exactly like access_request's best-effort ``_emit_task``.
-        """
+        """Best-effort inbox Task for the current step; a failure never breaks the approval."""
         step = approval_request.steps.filter(
             order=approval_request.current_step_order, is_deleted=False).first()
         if not step or step.task_id:
@@ -416,8 +389,7 @@ class ApprovalService:
             return None
 
     def _close_task(self, step, failed=False):
-        """Mark a step's inbox Task done via a DIRECT model save (no ``complete_task`` signal), so
-        closing a task the engine drove never re-enters the reverse handler."""
+        """Close the step's Task by direct save, so the complete_task handler is not re-entered."""
         if not step or not step.task_id:
             return
         try:
@@ -431,9 +403,7 @@ class ApprovalService:
 
     @register_service_signal('approval_service.finalized')
     def _finalize(self, approval_request, decision):
-        """Terminal hook. Domain adapters bind to ``approval_service.finalized`` and act on the
-        outcome (provision account, mark paylist approved, ...). The engine performs no domain
-        logic itself."""
+        """Terminal hook; domain adapters bind to ``approval_service.finalized``."""
         return _ok(_("approval.finalized"),
                    {"id": str(approval_request.id), "decision": str(decision),
                     "domain": approval_request.flow.domain})

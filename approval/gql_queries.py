@@ -1,5 +1,4 @@
-"""GraphQL object types for the Approval Engine. Type names are prefixed ``Approval*`` because
-graphene type names are global."""
+"""GraphQL types for the Approval Engine, prefixed Approval* as graphene names are global."""
 import graphene
 from graphene_django import DjangoObjectType
 
@@ -82,6 +81,7 @@ class ApprovalRequestGQLType(DjangoObjectType):
         filter_fields = {
             "id": ["exact"],
             "flow_id": ["exact"],
+            "flow__code": ["exact"],
             "object_id": ["exact"],
             "status": ["exact", "in"],
             "current_step_order": ["exact"],

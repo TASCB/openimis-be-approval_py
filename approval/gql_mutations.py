@@ -1,11 +1,4 @@
-"""GraphQL mutations for the Approval Engine — the approver *actions*.
-
-``request_approval`` is NOT exposed here: domain modules create requests by calling
-``ApprovalService.request_approval`` in their own service layer. GraphQL only needs the human
-actions (approve / reject / return / cancel). Each mutation is a thin ``BaseMutation`` that defers
-to ``ApprovalService`` (which owns validation + rights checks), mirroring the communications
-``PublishPostMutation`` pattern.
-"""
+"""Approver actions. Domain modules create requests through ApprovalService.request_approval."""
 import json
 
 import graphene

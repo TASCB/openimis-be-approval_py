@@ -1,29 +1,11 @@
-"""Cross-module service-signal bindings for the Approval Engine.
-
-Two directions:
-
-1. **Outbound (domain hook):** the engine FIRES ``approval_service.finalized`` on final
-   approval/rejection/cancellation. Domain modules (access_request, tasaf_payment, training, ...)
-   bind their OWN adapter to it in their OWN ``signals/__init__.py`` — the engine binds nothing
-   outbound and never imports domain code. Example:
-
-       bind_service_signal('approval_service.finalized',
-                           AccessRequestApprovalAdapter.on_finalized,
-                           bind_type=ServiceSignalBindType.AFTER)
-
-2. **Inbound (inbox → decision):** when an approver completes their ``tasks_management`` inbox task
-   (Approve = COMPLETED, Decline = FAILED), translate it into an ``ApprovalService`` decision. This
-   is what lets approvers act from the generic Tasks inbox as well as the (future) approval UI.
-"""
+"""Tasks inbox completions drive decisions; domain modules bind ``approval_service.finalized`` themselves."""
 import logging
 
 logger = logging.getLogger(__name__)
 
 
 def on_approval_task_complete(**kwargs):
-    """Bound to ``task_service.complete_task``. Turns completion of an ``approval.*`` task into an
-    approve/reject decision. Guarded by the current-step check inside ``ApprovalService`` so it is
-    idempotent — if the engine already recorded the decision (mutation-driven), this no-ops."""
+    """Turn a completed ``approval.*`` task into approve or reject; a no-op if already decided."""
     try:
         from tasks_management.models import Task
         from core.models import User

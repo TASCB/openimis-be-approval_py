@@ -1,5 +1,3 @@
-"""
-The module currently exposes its API through GraphQL.
-"""
+"""The module exposes its API through GraphQL."""
 
 urlpatterns = []

@@ -1,14 +1,3 @@
-"""AppConfig for the generic Approval Engine.
-
-Loads rights + behaviour from ``core.ModuleConfiguration`` and performs idempotent
-``post_migrate`` seeding of the engine's own rights and the default approval flows — mirroring the
-``communications`` / ``training`` modules. Module number = ``24`` (rights ``24xxxx``).
-
-The engine's rights (``24xxxx``) cover only its OWN operations (flow admin, request view, cancel /
-return / override). A step's decision authorization uses that step's ``required_right``, which is a
-DOMAIN right (e.g. ``230201`` access_request manager, ``270102`` payment approve) — never a 24xxxx
-right.
-"""
 import logging
 import uuid
 
@@ -35,9 +24,6 @@ DEFAULT_FLOWS = [
     {
         'code': 'PAYMENT_APPROVAL', 'name': 'Payment / paylist approval',
         'domain': 'tasaf_payment.Paylist',
-        # Two-level sign-off. Both steps require the paylist-approve right (270303); the engine's
-        # enforce_distinct_approvers guarantees the two signatures come from DIFFERENT people
-        # (segregation of duties) without needing two separate rights; whoever generated it signs neither.
         'enforce_distinct_approvers': True,
         'enforce_requester_not_approver': True,
         'steps': [
@@ -91,12 +77,6 @@ DEFAULT_FLOWS = [
         ],
     },
     {
-        # Beneficiary enrolment approval. Same pattern as PAYMENT_APPROVAL: a single domain right
-        # (enrolment authorisation 170003) with enforce_distinct_approvers separating the signatures
-        # by PERSON, and per-step assigned_role routing each level to its tier. A fuller
-        # ward -> council -> national -> DP chain with tier-exclusive rights is a future refinement
-        # (needs a dedicated per-tier enrolment-approve right in social_protection — see the
-        # role-seed developer guide §7).
         'code': 'ENROLMENT_APPROVAL', 'name': 'Beneficiary enrolment approval',
         'domain': 'social_protection.Beneficiary',
         'enforce_distinct_approvers': True,
@@ -184,13 +164,6 @@ def _seed_admin_rights(apps):
 
 
 def _flow_config(flow, role_by_name=None):
-    """The stored ApprovalFlow.config from a DEFAULT_FLOWS entry (steps + flow-level flags).
-
-    A step may carry ``assigned_role`` (a role NAME) for portability across environments; it is
-    resolved to ``assigned_role_id`` at seed time via ``role_by_name`` (DB role ids differ per
-    environment, so names — not ids — live in code). Unresolvable names are dropped rather than
-    stored, so the flow still works (routing is optional; authorization is the step's required_right).
-    """
     role_by_name = role_by_name or {}
     steps = []
     for step in flow['steps']:
@@ -210,8 +183,6 @@ def _flow_config(flow, role_by_name=None):
 
 
 def _seed_flows(apps):
-    """Upsert the code-defined flows. Flows are code-managed config: on an existing flow the
-    name/domain/config are refreshed from DEFAULT_FLOWS so rights/step changes propagate."""
     ApprovalFlow = apps.get_model('approval', 'ApprovalFlow')
     Role = apps.get_model('core', 'Role')
     User = apps.get_model('core', 'User')

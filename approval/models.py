@@ -36,12 +36,7 @@ class DecisionType(models.TextChoices):
 
 
 class ApprovalFlow(HistoryModel):
-    """A named, ordered approval flow bound to a domain (e.g. ``access_request.AccessRequest``).
-
-    ``config`` holds the ordered step definitions
-    (``{"steps": [{"code","label","required_right","assigned_role_id"}]}``). Flows are seeded from
-    code via ``post_migrate``; ``config`` lets an admin override without a code change.
-    """
+    """An ordered approval flow bound to a domain; ``config`` holds its steps."""
     code = models.CharField(max_length=100, blank=False, null=False)
     name = models.CharField(max_length=255, blank=False, null=False)
     domain = models.CharField(max_length=255, blank=False, null=False)
@@ -87,12 +82,7 @@ class ApprovalRequest(HistoryModel):
 
 
 class ApprovalStep(HistoryModel):
-    """A single sequential step within a request.
-
-    ``required_right`` is a DOMAIN right code (string, checked via ``user.has_perms([...])``) — the
-    engine owns no per-step authorization rights. ``assigned_role_id`` is optional routing metadata.
-    ``task_id`` links a ``tasks_management`` Task used as the approver inbox (Phase 1).
-    """
+    """One sequential step; ``required_right`` is a domain right code, ``task_id`` its inbox Task."""
     approval_request = models.ForeignKey(
         ApprovalRequest, on_delete=models.DO_NOTHING, related_name='steps')
     order = models.PositiveIntegerField()
