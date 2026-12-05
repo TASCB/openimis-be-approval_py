@@ -48,6 +48,21 @@ DEFAULT_FLOWS = [
         ],
     },
     {
+        'code': 'DISBURSEMENT_APPROVAL', 'name': 'Disbursement sign-off',
+        'domain': 'tasaf_payment.Disbursement',
+        'enforce_distinct_approvers': True,
+        'enforce_requester_not_approver': True,
+        'enforce_assigned_role': True,
+        'steps': [
+            {'code': 'DIRECTOR_OF_PROGRAMS', 'label': 'Director of Programs', 'required_right': '270305',
+             'assigned_role': 'Disbursement Signer - Director of Programs'},
+            {'code': 'EXECUTIVE_DIRECTOR', 'label': 'Executive Director', 'required_right': '270305',
+             'assigned_role': 'Disbursement Signer - Executive Director'},
+            {'code': 'DFA', 'label': 'Director of Finance and Administration', 'required_right': '270305',
+             'assigned_role': 'Disbursement Signer - DFA'},
+        ],
+    },
+    {
         'code': 'MUSE_SETTINGS_CHANGE', 'name': 'MUSE settings / FSP routing change',
         'domain': 'tasaf_payment.MuseChangeRequest',
         'enforce_requester_not_approver': True,
@@ -189,6 +204,8 @@ def _flow_config(flow, role_by_name=None):
         cfg['enforce_distinct_approvers'] = True
     if flow.get('enforce_requester_not_approver'):
         cfg['enforce_requester_not_approver'] = True
+    if flow.get('enforce_assigned_role'):
+        cfg['enforce_assigned_role'] = True
     return cfg
 
 
