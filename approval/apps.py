@@ -51,6 +51,16 @@ DEFAULT_FLOWS = [
         ],
     },
     {
+        'code': 'PAYMENT_CYCLE_CLOSURE', 'name': 'Payment cycle closure or reopening',
+        'domain': 'tasaf_payment.PaymentCycleClosure',
+        'enforce_requester_not_approver': True,
+        'enforce_assigned_role': True,
+        'steps': [
+            {'code': 'FINANCE', 'label': 'Finance', 'required_right': '271103',
+             'assigned_role': 'Finance Manager (Reviewer)'},
+        ],
+    },
+    {
         'code': 'MUSE_SETTINGS_CHANGE', 'name': 'MUSE settings / FSP routing change',
         'domain': 'tasaf_payment.MuseChangeRequest',
         'enforce_requester_not_approver': True,
