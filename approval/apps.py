@@ -40,6 +40,8 @@ DEFAULT_FLOWS = [
         'enforce_requester_not_approver': True,
         'enforce_assigned_role': True,
         'steps': [
+            {'code': 'INTERNAL_AUDIT', 'label': 'Internal Audit clearance', 'required_right': '270305',
+             'assigned_role': 'Internal Auditor'},
             {'code': 'DIRECTOR_OF_PROGRAMS', 'label': 'Director of Programs', 'required_right': '270305',
              'assigned_role': 'Disbursement Signer - Director of Programs'},
             {'code': 'EXECUTIVE_DIRECTOR', 'label': 'Executive Director', 'required_right': '270305',
