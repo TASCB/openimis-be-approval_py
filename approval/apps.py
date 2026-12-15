@@ -57,7 +57,7 @@ DEFAULT_FLOWS = [
         'enforce_assigned_role': True,
         'steps': [
             {'code': 'FINANCE', 'label': 'Finance', 'required_right': '271103',
-             'assigned_role': 'Finance Manager (Reviewer)'},
+             'assigned_role': 'E-Payment Coordinator'},
         ],
     },
     {
