@@ -74,6 +74,7 @@ class ApprovalRequestGQLType(DjangoObjectType):
     uuid = graphene.String(source='uuid')
     steps = graphene.List(ApprovalStepGQLType)
     entity_model = graphene.String()
+    can_decide = graphene.Boolean(description="The signed-in user may sign the current step now")
 
     class Meta:
         model = ApprovalRequest
@@ -92,6 +93,14 @@ class ApprovalRequestGQLType(DjangoObjectType):
 
     def resolve_steps(self, info):
         return self.steps.filter(is_deleted=False).order_by('order')
+
+    def resolve_can_decide(self, info):
+        from approval.models import RequestStatus
+        from approval.services import ApprovalService
+        user = getattr(info.context, 'user', None)
+        if self.status != RequestStatus.PENDING or not user or user.is_anonymous:
+            return False
+        return ApprovalService(user).sign_refusal(self) is None
 
     def resolve_entity_model(self, info):
         return f'{self.content_type.app_label}.{self.content_type.model}' if self.content_type_id else None
