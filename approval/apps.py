@@ -48,6 +48,9 @@ DEFAULT_FLOWS = [
              'assigned_role': 'Disbursement Signer - Executive Director'},
             {'code': 'DFA', 'label': 'Director of Finance and Administration', 'required_right': '270305',
              'assigned_role': 'Disbursement Signer - DFA'},
+            # Approving this step releases the batches to the E-Payment Officer (tasaf_payment).
+            {'code': 'RELEASE', 'label': 'Disbursement Manager release', 'required_right': '270306',
+             'assigned_role': 'Disbursement Manager'},
         ],
     },
     {
