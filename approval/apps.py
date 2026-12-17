@@ -54,6 +54,17 @@ DEFAULT_FLOWS = [
         ],
     },
     {
+        # A programme, payment plan or payment window made by a PCT Officer (tasaf_payment).
+        'code': 'PCT_CREATION_APPROVAL', 'name': 'Programme, payment plan or window creation',
+        'domain': 'tasaf_payment.PctCreation',
+        'enforce_requester_not_approver': True,
+        'enforce_assigned_role': True,
+        'steps': [
+            {'code': 'PCT_MANAGER', 'label': 'PCT Manager', 'required_right': '270311',
+             'assigned_role': 'PCT Manager'},
+        ],
+    },
+    {
         'code': 'PAYMENT_CYCLE_CLOSURE', 'name': 'Payment cycle closure or reopening',
         'domain': 'tasaf_payment.PaymentCycleClosure',
         'enforce_requester_not_approver': True,
